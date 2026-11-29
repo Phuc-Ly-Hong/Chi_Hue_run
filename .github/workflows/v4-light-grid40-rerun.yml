@@ -41,7 +41,12 @@ jobs:
             "$bundle/source/solver.cpp" -o runtime/solver.exe
           g++ --version > runtime/compiler.txt
           cp "$bundle/manifest.json" runtime/
-          git -C v4-source rev-parse HEAD > runtime/source-commit.txt
+      - name: Record the frozen source commit
+        shell: pwsh
+        run: |
+          $commit = git -C v4-source rev-parse HEAD
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Set-Content -LiteralPath runtime/source-commit.txt -Value $commit -Encoding utf8NoBOM
       - uses: actions/upload-artifact@v4
         with:
           name: v4-light-grid40-runtime
