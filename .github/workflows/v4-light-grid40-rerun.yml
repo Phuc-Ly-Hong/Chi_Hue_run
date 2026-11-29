@@ -1,0 +1,242 @@
+name: V4 Light grid 40 rerun
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v4-light-grid40-run-*'
+
+permissions:
+  contents: read
+
+env:
+  V4_BUNDLE: experiments/tables678_irace_v4/full_20261123/bundle
+
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          repository: huetran1611/Tu_paper_HueRepo
+          ref: ce7e0fc8db3f3d60240c83da648e2abd7455e0cd
+          path: v4-source
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /experiments/tables678_irace_v4/full_20261123/bundle/source/
+            /experiments/tables678_irace_v4/full_20261123/bundle/manifest.json
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          install: mingw-w64-ucrt-x86_64-gcc
+      - name: Build the frozen V4 solver
+        shell: msys2 {0}
+        run: |
+          set -euo pipefail
+          bundle="v4-source/$V4_BUNDLE"
+          mkdir runtime
+          g++ -std=c++17 -O2 -static -static-libgcc -static-libstdc++ \
+            "$bundle/source/solver.cpp" -o runtime/solver.exe
+          g++ --version > runtime/compiler.txt
+          cp "$bundle/manifest.json" runtime/
+          git -C v4-source rev-parse HEAD > runtime/source-commit.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: v4-light-grid40-runtime
+          path: runtime/
+          if-no-files-found: error
+          retention-days: 30
+          overwrite: true
+
+  inputs:
+    name: Prepare Light inputs ${{ matrix.instance }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        instance: ['200.40.1', '200.40.2', '200.40.3', '200.40.4', '500.40.3', '500.40.4']
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          repository: huetran1611/Tu_paper_HueRepo
+          ref: 902415a453ae5174403151323de4398f7d456c6d
+          path: light-data
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /big_instance/light/${{ matrix.instance }}.*
+      - name: Package the three archived Light inputs
+        shell: bash
+        env:
+          INSTANCE: ${{ matrix.instance }}
+        run: |
+          set -euo pipefail
+          mkdir inputs
+          for suffix in txt vmax_ij.txt theta_ijl.txt; do
+            file="$INSTANCE.$suffix"
+            git -C light-data show "HEAD:big_instance/light/$file" > "inputs/$file"
+          done
+          (cd inputs && sha256sum -- *.txt > SHA256SUMS)
+          git -C light-data rev-parse HEAD > inputs/source-commit.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: v4-light-grid40-inputs-${{ matrix.instance }}
+          path: inputs/
+          if-no-files-found: error
+          retention-days: 30
+          overwrite: true
+
+  solve:
+    name: Light ${{ matrix.instance }} seed ${{ matrix.seed }}
+    needs: [build, inputs]
+    runs-on: windows-2022
+    timeout-minutes: 255
+    strategy:
+      fail-fast: false
+      matrix:
+        instance: ['200.40.1', '200.40.2', '200.40.3', '200.40.4', '500.40.3', '500.40.4']
+        seed: [42, 43, 44, 45, 46]
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/download-artifact@v4
+        with:
+          name: v4-light-grid40-runtime
+          path: runtime
+      - uses: actions/download-artifact@v4
+        with:
+          name: v4-light-grid40-inputs-${{ matrix.instance }}
+          path: inputs
+      - name: Run V4 and save the best feasible incumbent
+        shell: pwsh
+        env:
+          INSTANCE: ${{ matrix.instance }}
+          RUN_SEED: ${{ matrix.seed }}
+          PAPER_VARIANT: switch_dr_sa
+          OMP_NUM_THREADS: '1'
+          OPENBLAS_NUM_THREADS: '1'
+          MKL_NUM_THREADS: '1'
+        run: |
+          @'
+          import hashlib
+          import json
+          import math
+          import os
+          from pathlib import Path
+          import subprocess
+          import time
+
+          instance = os.environ['INSTANCE']
+          seed = int(os.environ['RUN_SEED'])
+          customers = int(instance.split('.')[0])
+          trucks, drones, hard_cap = {200: (5, 5, 7200), 500: (10, 10, 14400)}[customers]
+          iterations = 9 * customers * (1 + math.isqrt(customers - 1))
+          soft_cap = hard_cap - 2
+          runtime = Path('runtime').resolve()
+          inputs = Path('inputs').resolve()
+          output = Path('result').resolve()
+          output.mkdir()
+
+          manifest = json.loads((runtime / 'manifest.json').read_text(encoding='utf-8'))
+          if manifest['algorithm_policy'] != 'irace-v4' or os.environ['PAPER_VARIANT'] != 'switch_dr_sa':
+              raise ValueError('Unexpected V4 variant or policy')
+          parameters = manifest['parameters'] | {'truck_capacity': 70, 'drone_capacity': 2.27}
+          segment_iters = math.ceil(parameters['cseg'] * customers)
+          expected_files = {f'{instance}.{suffix}' for suffix in ('txt', 'vmax_ij.txt', 'theta_ijl.txt')}
+          checksums = {}
+          for line in (inputs / 'SHA256SUMS').read_text(encoding='utf-8').splitlines():
+              digest, filename = line.split()
+              if filename not in expected_files or filename in checksums:
+                  raise ValueError(f'Unexpected checksum entry: {filename}')
+              if hashlib.sha256((inputs / filename).read_bytes()).hexdigest() != digest:
+                  raise ValueError(f'Input checksum mismatch: {filename}')
+              checksums[filename] = digest
+          if checksums.keys() != expected_files:
+              raise ValueError('Incomplete Light inputs')
+          input_file = inputs / f'{instance}.txt'
+          header = input_file.read_text(encoding='utf-8').splitlines()[:3]
+          if header != [f'trucks_count {trucks}', f'drones_count {drones}', f'customers {customers}']:
+              raise ValueError(f'Unexpected Light instance header: {header}')
+
+          solver = runtime / 'solver.exe'
+          incumbent = output / 'incumbent.json'
+          command = [
+              str(solver), str(input_file), '--attempts=1', f'--seed={seed}',
+              f'--iters={iterations}', f'--segment-iters={segment_iters}',
+              f'--process-time-limit={soft_cap}', f'--result-json={incumbent}',
+              f'--truck-vmax-file={inputs / (instance + ".vmax_ij.txt")}',
+              f'--truck-theta-file={inputs / (instance + ".theta_ijl.txt")}',
+              *(f'--{key.replace("_", "-")}={value}' for key, value in parameters.items()),
+          ]
+          task = {
+              'instance': instance, 'customers': customers, 'scenario': 'light', 'mode': 'multi_trip',
+              'trucks': trucks, 'drones': drones, 'seed': seed, 'variant': os.environ['PAPER_VARIANT'],
+              'parameters': parameters, 'iterations': iterations, 'segment_iters': segment_iters,
+              'process_hard_limit_seconds': hard_cap, 'process_soft_limit_seconds': soft_cap,
+              'input_sha256': checksums, 'input_commit': (inputs / 'source-commit.txt').read_text().strip(),
+              'source_commit': (runtime / 'source-commit.txt').read_text().strip(),
+              'solver_sha256': hashlib.sha256(solver.read_bytes()).hexdigest(),
+              'compiler': (runtime / 'compiler.txt').read_text(encoding='utf-8').splitlines()[0],
+              'github_repo': os.environ['GITHUB_REPOSITORY'], 'github_run_id': os.environ['GITHUB_RUN_ID'],
+              'github_run_attempt': os.environ['GITHUB_RUN_ATTEMPT'], 'command': command,
+          }
+
+          def save(name, value):
+              (output / name).write_text(json.dumps(value, indent=2, allow_nan=False) + '\n', encoding='utf-8')
+
+          save('request.json', task)
+          hard_timed_out = False
+          returncode = None
+          start = time.monotonic()
+          with (output / 'stdout.log').open('wb') as stdout, (output / 'stderr.log').open('wb') as stderr:
+              try:
+                  returncode = subprocess.run(command, cwd=output, stdout=stdout, stderr=stderr,
+                                              timeout=hard_cap).returncode
+              except subprocess.TimeoutExpired:
+                  hard_timed_out = True
+          wall_seconds = time.monotonic() - start
+          result = json.loads(incumbent.read_text(encoding='utf-8')) if incumbent.is_file() else None
+          reason = result['stop_reason'] if result else None
+          save('outcome.json', {'exit_code': returncode, 'stop_reason': reason, 'hard_timed_out': hard_timed_out,
+                                'solver_wall_seconds': wall_seconds})
+          completed = returncode == 0 and reason == 'iteration_budget'
+          timed_out = hard_timed_out or (returncode == 0 and reason == 'process_time_limit')
+          if not result or not result['feasible'] or not (completed or timed_out):
+              raise RuntimeError('No feasible result at the iteration or time limit. See saved logs.')
+          if (result['n'], result['seed'], result['iteration_budget'], result['segment_iters'],
+                  result['process_time_limit_seconds']) != (customers, seed, iterations, segment_iters, soft_cap):
+              raise ValueError('Solver reported unexpected instance, seed or budget')
+          actual = result['completed_iterations']
+          if not 0 <= actual <= iterations or (completed and actual != iterations):
+              raise ValueError(f'Unexpected completed iteration count: {actual}')
+          for flag in ('adaptive_selection', 'mode_switching', 'simulated_annealing', 'destroy_repair'):
+              if result['enabled_components'][flag] is not True:
+                  raise ValueError(f'Disabled V4 component: {flag}')
+          for key, value in parameters.items():
+              if not math.isclose(result['parameters'][key], value, rel_tol=0, abs_tol=1e-10):
+                  raise ValueError(f'Parameter mismatch: {key}')
+          truck_routes, drone_routes = result['truck_routes'], result['drone_routes']
+          served = sorted(node for route in truck_routes + drone_routes for node in route if node)
+          if ((len(truck_routes), len(drone_routes)) != (trucks, drones)
+                  or served != list(range(1, customers + 1))
+                  or not (math.isfinite(result['makespan']) and result['makespan'] > 0)):
+              raise ValueError('Invalid fleet, customer coverage or makespan')
+
+          termination = 'iteration_budget' if completed else 'time_limit'
+          save('completed.json', {'task': task, 'termination': termination, 'makespan': result['makespan'],
+                                  'solver_wall_seconds': wall_seconds, 'solver_result': result})
+          print(f'{instance} seed {seed}: {termination}, makespan={result["makespan"]:.6f} s')
+          '@ | python -
+          exit $LASTEXITCODE
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: v4-light-grid40-${{ matrix.instance }}-s${{ matrix.seed }}
+          path: result/
+          if-no-files-found: warn
+          retention-days: 30
+          overwrite: true
