@@ -1,0 +1,137 @@
+name: V4 Raj and Saleu benchmark (1 hour)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  solve:
+    name: ${{ matrix.instance }} seed ${{ matrix.seed }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 70
+    strategy:
+      fail-fast: false
+      max-parallel: 7
+      matrix:
+        instance: [gr120, CMT2, CMT3, M-n151-k12, M-n200-k16, P-n101-k4, P-n70-k10, X-n139-k10]
+        seed: [42, 43, 44, 45, 46]
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: 6574fbac7b3b98717a68bebe800a4a5d4ca82d22
+          persist-credentials: false
+          sparse-checkout: benchmarks/v4-raj-saleu
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Run one v4 solver and validate the routes
+        env:
+          INSTANCE: ${{ matrix.instance }}
+          SEED: ${{ matrix.seed }}
+        run: |
+          set -euo pipefail
+          bundle=benchmarks/v4-raj-saleu
+          # Leave two seconds for the final incumbent before the 3600-second watchdog.
+          python "$bundle/scripts/run_v4_benchmark_reruns.py" \
+            --data-root "$bundle" --instance "$INSTANCE" --seed "$SEED" --jobs 1 \
+            --time-only --process-time-limit 3598 --output result
+          git rev-parse HEAD > result/source_commit.txt
+
+      - uses: actions/upload-artifact@v4
+        if: ${{ always() }}
+        with:
+          name: v4-raj-saleu-${{ matrix.instance }}-seed-${{ matrix.seed }}
+          path: |
+            result/per_run.csv
+            result/summary.csv
+            result/source_commit.txt
+            result/errors.csv
+            result/*/seed-*/solution.json
+            result/*/seed-*/solver.log
+            result/*/seed-*/command.json
+          if-no-files-found: error
+          retention-days: 30
+
+  aggregate:
+    name: Aggregate all 40 runs
+    if: ${{ always() && !cancelled() }}
+    needs: solve
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: v4-raj-saleu-*-seed-*
+          path: artifacts
+
+      - name: Report objectives and gaps
+        run: |
+          python3 - <<'PY'
+          import csv
+          from collections import defaultdict
+          from pathlib import Path
+          from statistics import mean, stdev
+
+          cases = ["gr120", "CMT2", "CMT3", "M-n151-k12", "M-n200-k16", "P-n101-k4", "P-n70-k10", "X-n139-k10"]
+          expected = {(case, seed) for case in cases for seed in range(42, 47)}
+          found, groups, references = set(), defaultdict(list), {}
+          output = Path("report")
+          output.mkdir()
+
+          def write_rows(path, rows):
+              if not rows:
+                  return
+              with path.open("w", newline="") as f:
+                  writer = csv.DictWriter(f, fieldnames=list(rows[0]))
+                  writer.writeheader()
+                  writer.writerows(rows)
+
+          for artifact in sorted(Path("artifacts").iterdir()):
+              result = artifact / "per_run.csv"
+              if not result.exists() or not result.stat().st_size:
+                  continue
+              with result.open() as f, (artifact / "summary.csv").open() as s:
+                  run, = list(csv.DictReader(f))
+                  info, = list(csv.DictReader(s))
+              case, seed = run["instance"], int(run["seed"])
+              if (case, seed) not in expected or (case, seed) in found or run["stop_reason"] != "process_time_limit":
+                  raise ValueError(f"Unexpected timed run: {case} seed {seed}")
+              found.add((case, seed))
+              run["solution"] = f"{artifact.name}/{run['solution']}"
+              groups[case].append(run)
+              references[case] = info
+
+          write_rows(output / "per_run.csv", [row for case in cases for row in groups[case]])
+          summary = []
+          for case in cases:
+              runs = groups[case]
+              if not runs:
+                  continue
+              best_run = min(runs, key=lambda r: (float(r["objective"]), int(r["seed"])))
+              costs = [float(r["objective"]) for r in runs]
+              paper, ref = (float(references[case][k]) for k in ("paper_best", "best_ref"))
+              best = float(best_run["objective"])
+              summary.append(dict(instance=case, successful_runs=len(runs), expected_runs=5,
+                  best=best, best_seed=best_run["seed"], avg=mean(costs), std=stdev(costs) if len(costs) > 1 else None,
+                  mean_cpu_seconds=mean(float(r["cpu_seconds"]) for r in runs),
+                  mean_wall_seconds=mean(float(r["wall_seconds"]) for r in runs), paper_best=paper, best_ref=ref,
+                  delta_vs_paper=best-paper, gap_vs_best_ref_pct=100*(best/ref-1), best_solution=best_run["solution"]))
+          write_rows(output / "summary.csv", summary)
+          missing = sorted(expected - found)
+          if missing:
+              write_rows(output / "missing.csv", [dict(instance=s, seed=i) for s, i in missing])
+              raise SystemExit(f"Missing valid results: {missing}")
+          print(f"Validated {len(found)}/{len(expected)} timed runs.")
+          PY
+
+      - uses: actions/upload-artifact@v4
+        if: ${{ always() }}
+        with:
+          name: v4-raj-saleu-1h-report
+          path: report/
+          if-no-files-found: error
+          retention-days: 30
