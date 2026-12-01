@@ -13,7 +13,7 @@ jobs:
     timeout-minutes: 70
     strategy:
       fail-fast: false
-      max-parallel: 7
+      max-parallel: 40
       matrix:
         instance: [gr120, CMT2, CMT3, M-n151-k12, M-n200-k16, P-n101-k4, P-n70-k10, X-n139-k10]
         seed: [42, 43, 44, 45, 46]
