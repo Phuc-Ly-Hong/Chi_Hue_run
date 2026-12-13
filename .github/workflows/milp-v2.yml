@@ -11,6 +11,10 @@ on:
         description: Optional instance filter (for example 6.5.1)
         type: string
         required: false
+      cases:
+        description: Optional comma-separated instance:trucks:drones selections (e.g. 20.5.1:1:1,20.5.3:1:1)
+        type: string
+        required: false
 
 permissions:
   contents: read
@@ -43,6 +47,7 @@ jobs:
         env:
           MILP_CUSTOMER_COUNT: ${{ inputs.customer_count }}
           MILP_INSTANCE: ${{ inputs.instance }}
+          MILP_CASES: ${{ inputs.cases }}
         run: |
           plan_args=(--matrix --workbook MILP.xlsx --version 2)
           if [[ -n "$MILP_CUSTOMER_COUNT" ]]; then
@@ -52,6 +57,23 @@ jobs:
             plan_args+=(--instance "$MILP_INSTANCE")
           fi
           matrix_json=$(python -u milp_time_depentdent/run_vi_experiment.py "${plan_args[@]}")
+          if [[ -n "$MILP_CASES" ]]; then
+            matrix_json=$(python - "$matrix_json" <<'PY'
+          import json, os, sys
+          matrix = json.loads(sys.argv[1])
+          selected = {item.strip() for item in os.environ["MILP_CASES"].split(",")}
+          available = {
+              f"{row['instance']}:{row['trucks']}:{row['drones']}": row
+              for row in matrix["include"]
+          }
+          missing = selected.difference(available)
+          if missing:
+              raise SystemExit(f"Unknown configurations: {sorted(missing)}")
+          matrix["include"] = [row for key, row in available.items() if key in selected]
+          print(json.dumps(matrix, separators=(",", ":")))
+          PY
+            )
+          fi
           count=$(jq '.include | length' <<< "$matrix_json")
           if (( count > 256 )); then
             echo "GitHub Actions supports at most 256 matrix jobs. Selected $count." >&2
