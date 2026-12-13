@@ -125,7 +125,7 @@ jobs:
           python -u milp_time_depentdent/run_vi_experiment.py "${solve_args[@]}" \
             --v4-source src_v4 \
             --trucks "$MILP_TRUCKS" --drones "$MILP_DRONES" \
-            --time-limit-cap 17700 --out-dir "$out_dir"
+            --time-limit-cap 17700 --memory-limit-mib 8192 --out-dir "$out_dir"
 
       - name: Upload MILP results
         if: always() && env.MILP_RESULTS != ''
