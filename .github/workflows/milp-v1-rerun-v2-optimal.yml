@@ -1,0 +1,381 @@
+name: MILP V1 cold start - V2 optimal 10 and 12
+on:
+  workflow_dispatch:
+    inputs:
+      runner_mode:
+        description: "Continuous 10h on trusted Linux x64 or two 5h searches on GitHub"
+        type: choice
+        options: [self-hosted-10h, github-2x5h]
+        default: github-2x5h
+      scope:
+        description: "Historical V2 status (all includes optimal within tolerance)"
+        type: choice
+        options: [all, exact, tolerance]
+        default: all
+      case_filter:
+        description: "Optional instance or case, e.g. 10.5.2 or 10.5.2-2t2d"
+        type: string
+        required: false
+permissions:
+  contents: read
+env:
+  CPLEX_STUDIO_KEY_SERVER: https://scx-cos.docloud.ibm.com/cos/query/v1/apikeys
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+      cache_key: ${{ steps.plan.outputs.cache_key }}
+    steps:
+      - &checkout
+        uses: actions/checkout@v4
+        with:
+          repository: huetran1611/TD-PVRPD-MT
+          ref: 16b9535b5404d105ca0c87bf1e78d68fbe2804ad
+          token: ${{ github.token }}
+          persist-credentials: false
+      - &python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - id: plan
+        env:
+          SCOPE: ${{ inputs.scope }}
+          FILTER: ${{ inputs.case_filter }}
+        run: |
+          echo "cache_key=cplex-v1-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" >> "$GITHUB_OUTPUT"
+          python - <<'PYTHON'
+          import os,sys,json
+          from pathlib import Path
+          sys.path.insert(0,"milp_time_depentdent")
+          from run_vi_experiment import INSTANCES
+          # V2 run 49106498644, historical CPLEX statuses, both fleets
+          selected = {
+              "10.10.1-1t1d": "tolerance",
+              "10.10.1-2t2d": "tolerance",
+              "10.10.2-1t1d": "tolerance",
+              "10.10.2-2t2d": "tolerance",
+              "10.10.3-1t1d": "tolerance",
+              "10.10.3-2t2d": "exact",
+              "10.10.4-1t1d": "exact",
+              "10.10.4-2t2d": "tolerance",
+              "10.20.2-1t1d": "tolerance",
+              "10.20.2-2t2d": "tolerance",
+              "10.20.3-1t1d": "tolerance",
+              "10.20.3-2t2d": "exact",
+              "10.20.4-1t1d": "exact",
+              "10.20.4-2t2d": "exact",
+              "10.5.1-1t1d": "tolerance",
+              "10.5.1-2t2d": "exact",
+              "10.5.2-1t1d": "tolerance",
+              "10.5.2-2t2d": "exact",
+              "10.5.3-1t1d": "exact",
+              "10.5.3-2t2d": "exact",
+              "10.5.4-1t1d": "tolerance",
+              "10.5.4-2t2d": "exact",
+              "12.10.3-1t1d": "tolerance",
+              "12.10.4-1t1d": "tolerance",
+              "12.20.2-2t2d": "tolerance",
+              "12.20.3-1t1d": "tolerance",
+              "12.5.1-1t1d": "exact",
+              "12.5.4-1t1d": "tolerance"
+          }
+          dest = Path("tools-v1/cases")
+          dest.mkdir(parents=True,exist_ok=True)
+          matrix = []
+          for key,status in selected.items():
+              if os.environ["SCOPE"] not in ("all",status):
+                  continue
+              name, tag = key.split("-")
+              count = int(tag[0])
+              if os.environ.get("FILTER") and os.environ["FILTER"] not in (key,name):
+                  continue
+              assert (INSTANCES/(name+".txt")).exists()
+              data = dict(version=1, instance=name, trucks=count, drones=count, mip_start=False,
+                          v2_status=status, objective=None, solution=None, source="no_incumbent")
+              (dest/(key+".json")).write_text(json.dumps(data,indent=2))
+              matrix.append({"case":key})
+          if not matrix:
+              sys.exit("No matching V2 case")
+          with open(os.environ["GITHUB_OUTPUT"],"a") as f:
+              print("matrix="+json.dumps({"include":matrix}),file=f)
+          print(matrix)
+          PYTHON
+          cat >tools-v1/driver.py <<'PYTHON'
+          """Run the pinned V1 solver. The supervisor stays outside the solver's memory limit."""
+          import json, math, os, re, subprocess, sys, time, traceback
+          from pathlib import Path
+
+          root = Path.cwd()
+          sys.path.insert(0, str(root / "milp_time_depentdent"))
+          import run_vi_experiment as v1
+          key = os.environ["CASE"]
+          seconds = int(os.environ["SECONDS_LIMIT"])
+          out = root / "result"
+          out.mkdir(exist_ok=True)
+          best = out / "best.json"
+          case_path = Path(__file__).parent / "cases" / (key + ".json")
+          seed = json.loads(case_path.read_text())
+          n = int(seed["instance"].split(".")[0])
+          fleet = seed["trucks"]
+
+          def validate(routes):
+              seen = []
+              for kind in ("truck", "drone"):
+                  assert len(routes[kind]) == fleet
+                  for trips in routes[kind]:
+                      for trip in trips:
+                          assert len(trip) >= 3 and trip[0] == trip[-1] == 0
+                          seen.extend(trip[1:-1])
+              assert sorted(seen) == list(range(1, n+1))
+
+          def save(path, data):
+              tmp = path.with_suffix(".tmp")
+              tmp.write_text(json.dumps(data, allow_nan=False, indent=2, default=str))
+              tmp.replace(path)
+
+          def accept(obj, routes, source):
+              validate(routes)
+              if not math.isfinite(obj) or obj <= 0:
+                  raise ValueError("invalid Cmax")
+              previous = json.loads(best.read_text())
+              if previous["source"] != "no_incumbent" and obj >= previous["objective"]:
+                  return
+              save(best, dict(seed, objective=obj, solution=routes, source=source))
+              print("Saved", source, obj, flush=True)
+
+          def from_edges(edges):
+              routes = {kind: [[] for _ in range(fleet)] for kind in ("truck", "drone")}
+              for (kind, vehicle, trip), arcs in sorted(edges.items()):
+                  nodes = [0]
+                  while arcs:
+                      nodes.append(arcs.pop(nodes[-1]))
+                  routes[kind][vehicle].append(nodes)
+              validate(routes)
+              return routes
+
+          def worker():
+              from docplex.mp.model import Model
+              from docplex.mp.progress import SolutionListener
+              from mssvtde_solver_edge_time import solve
+              original = Model.solve
+              class Checkpoint(SolutionListener):
+                  def notify_solution(self, sol):
+                      try:
+                          edges = {}
+                          for var, value in sol.iter_var_values():
+                              if value <= 0.5:
+                                  continue
+                              match = re.fullmatch(r"([XY])_(\d+)_(\d+)_(\d+)_(\d+)", var.name or "")
+                              if match:
+                                  i,j,k,r = map(int, match.groups()[1:])
+                                  kind = "truck" if match[1] == "X" else "drone"
+                                  edges.setdefault((kind,k,r), {})[i] = j
+                          accept(sol.objective_value, from_edges(edges), "V1_checkpoint_phase_" + os.environ["PHASE"])
+                      except Exception:
+                          traceback.print_exc()
+              def hooked(model, *args, **kwargs):
+                  model.parameters.randomseed.set(int(os.environ["PHASE"])+41)
+                  model.add_progress_listener(Checkpoint(absdiff=0, reldiff=0))
+                  return original(model, *args, **kwargs)
+              Model.solve = hooked
+              with (out/"solver.log").open("w", buffering=1) as log:
+                  result = solve(str(v1.CONFIG), str(v1.INSTANCES/(seed["instance"]+".txt")),
+                                 time_limit=seconds, cplex_threads=1, cplex_workmem_mb=512,
+                                 cplex_nodefile=3, cplex_memory_emphasis=True, cplex_workdir=os.environ["RUNNER_TEMP"],
+                                 verbose=log, valid_inequalities=True, mip_start_routes=None,
+                                 truck_count=fleet, drone_count=fleet)
+              if result["solution_available"]:
+                  edges = {}
+                  for kind, field, vehicle in (("truck","routes_tech","tech"),("drone","routes_drone","drone")):
+                      for trip in result[field]:
+                          edges[kind,trip[vehicle],trip["trip"]] = dict(trip["arcs"])
+                  accept(result["objective_Cmax"], from_edges(edges), "V1_final_phase_" + os.environ["PHASE"])
+              save(out/"solver.json",result)
+
+          def main():
+              # Only inspect the previous status to skip proven cases. No route enters CPLEX.
+              save(best,seed)
+              previous = root/"previous"/"best.json"
+              if (previous.parent/"summary.json").exists():
+                  prior = json.loads((previous.parent/"summary.json").read_text())
+                  if prior["optimal"]:
+                      save(out/"summary.json",dict(seed, status="skipped: phase 1 optimal", phase2_skipped=True))
+                      print("Already optimal in phase 1")
+                      return
+              cmd = ["prlimit","--as=8000000000:8000000000","--",sys.executable,"-u",__file__,"worker"]
+              try:
+                  rc = subprocess.run(cmd,timeout=seconds+180).returncode
+                  reason = "worker_exit_" + str(rc)
+              except subprocess.TimeoutExpired:
+                  rc,reason = 124,"watchdog_timeout"
+              raw = out/"solver.json"
+              result = json.loads(raw.read_text()) if raw.exists() else {}
+              chosen = json.loads(best.read_text())
+              details = result.get("solve_details") or {}
+              status = str(details.get("status") or result.get("status") or reason)
+              optimal = bool(result.get("solution_available") and "optimal" in status.lower()
+                             and abs(result["objective_Cmax"]-chosen["objective"]) < 1e-5
+                             and chosen["source"] != "no_incumbent")
+              summary = {k:v for k,v in chosen.items() if k!="solution"}
+              summary.update(phase=os.environ["PHASE"],limit_s=seconds,worker_exit=rc,status=status,
+                             optimal=optimal,best_bound=result.get("best_bound"),elapsed_s=result.get("solve_time_sec"))
+              save(out/"summary.json",summary)
+              print(summary)
+              if rc or not result.get("solution_available") or chosen["source"]=="no_incumbent":
+                  raise SystemExit("No normal solver finish. See best.json and its source field.")
+
+          if __name__ == "__main__":
+              if len(sys.argv)>1:
+                  worker()
+              else:
+                  main()
+          PYTHON
+      - name: Publish cold-start case list and solver driver
+        uses: actions/upload-artifact@v4
+        with:
+          name: v1-tools-and-cases
+          path: tools-v1/
+          overwrite: true
+          if-no-files-found: error
+      - name: Prepare the original CPLEX 22.2 runtime
+        env:
+          CPLEX_STUDIO_KEY: ${{ secrets.CPLEX_STUDIO_KEY }}
+        run: bash .github/scripts/prepare-cplex-linux.sh "$GITHUB_WORKSPACE/cplex-runtime.tar.gz"
+      - uses: actions/cache/save@v4
+        with:
+          path: cplex-runtime.tar.gz
+          key: ${{ steps.plan.outputs.cache_key }}
+
+  solve:
+    needs: plan
+    name: V1 / ${{ matrix.case }}
+    runs-on: ${{ fromJSON(inputs.runner_mode == 'github-2x5h' && '["ubuntu-24.04"]' || '["self-hosted","linux","x64"]') }}
+    timeout-minutes: ${{ inputs.runner_mode == 'github-2x5h' && 345 || 645 }}
+    strategy: &strategy
+      fail-fast: false
+      max-parallel: 40
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    env:
+      CASE: ${{ matrix.case }}
+      PHASE: '1'
+      SECONDS_LIMIT: ${{ inputs.runner_mode == 'github-2x5h' && '18000' || '36000' }}
+    steps:
+      - *checkout
+      - *python
+      - &tools
+        uses: actions/download-artifact@v4
+        with:
+          name: v1-tools-and-cases
+          path: tools-v1
+      - &restore
+        uses: actions/cache/restore@v4
+        with:
+          path: cplex-runtime.tar.gz
+          key: ${{ needs.plan.outputs.cache_key }}
+          fail-on-cache-miss: true
+      - &run
+        name: Solve with VI1-VI3 and save improving incumbents
+        env:
+          CPLEX_STUDIO_KEY: ${{ secrets.CPLEX_STUDIO_KEY }}
+        run: |
+          set -euo pipefail
+          runtime=$(mktemp -d "$RUNNER_TEMP/v1.XXXXXXXX")
+          trap 'rm -rf -- "$runtime"' EXIT
+          tar -xzf "$GITHUB_WORKSPACE/cplex-runtime.tar.gz" -C "$runtime"
+          export PYTHONPATH="$runtime/python"
+          export CPLEX_STUDIO_DIR222="$runtime/studio"
+          if [[ -z "$CPLEX_STUDIO_KEY" ]]; then unset CPLEX_STUDIO_KEY; fi
+          python -u tools-v1/driver.py
+      - &upload
+        name: Upload best available route even on failure
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: v1-${{ matrix.case }}-phase-${{ env.PHASE }}
+          path: result/
+          if-no-files-found: warn
+          overwrite: true
+
+  restart:
+    if: ${{ always() && !cancelled() && needs.plan.result == 'success' && inputs.runner_mode == 'github-2x5h' }}
+    needs: [plan, solve]
+    name: V1 independent seed 43 / ${{ matrix.case }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 345
+    strategy: *strategy
+    env:
+      CASE: ${{ matrix.case }}
+      PHASE: '2'
+      SECONDS_LIMIT: '18000'
+    steps:
+      - *checkout
+      - *python
+      - *tools
+      - name: Read phase 1 status for early termination
+        uses: actions/download-artifact@v4
+        with:
+          pattern: v1-${{ matrix.case }}-phase-1
+          merge-multiple: true
+          path: previous
+      - *restore
+      - *run
+      - *upload
+
+  collect:
+    needs: [plan, solve, restart]
+    if: ${{ always() && needs.plan.outputs.matrix != '' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - *tools
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: v1-*-phase-*
+          path: phases
+      - name: Select best available incumbent from independent runs
+        run: |
+          python3 - <<'PYTHON'
+          import csv, json, os
+          from pathlib import Path
+          out = Path("combined")
+          out.mkdir(exist_ok=True)
+          rows = []
+          for start in sorted(Path("tools-v1/cases").glob("*.json")):
+              key = start.stem
+              chosen = json.loads(start.read_text())
+              states = {}
+              for phase in (1, 2):
+                  folder = Path(f"phases/v1-{key}-phase-{phase}")
+                  report = folder/"summary.json"
+                  if report.exists():
+                      states[str(phase)] = json.loads(report.read_text())
+                  path = folder/"best.json"
+                  if path.exists():
+                      item = json.loads(path.read_text())
+                      if item["source"] != "no_incumbent" and (
+                          chosen["source"] == "no_incumbent" or item["objective"] < chosen["objective"]):
+                          chosen = item
+              (out/start.name).write_text(json.dumps(dict(chosen,phases=states),indent=2))
+              row = {k:v for k,v in chosen.items() if k != "solution"}
+              for p in ("1","2"):
+                  row["status_"+p] = states.get(p,{}).get("status","")
+                  row["bound_"+p] = states.get(p,{}).get("best_bound")
+              rows.append(row)
+          with (out/"summary.csv").open("w",encoding="utf-8-sig",newline="") as f:
+              writer = csv.DictWriter(f,fieldnames=list(rows[0]))
+              writer.writeheader()
+              writer.writerows(rows)
+          fallback_count = sum(r["source"]=="no_incumbent" for r in rows)
+          with open(os.environ["GITHUB_STEP_SUMMARY"],"a") as f:
+              print(f"{len(rows)-fallback_count} V1 solutions, {fallback_count} cases without an incumbent.",file=f)
+          if fallback_count:
+              print("::warning::Some cases did not yield an incumbent. Check source in summary.csv.")
+          PYTHON
+      - uses: actions/upload-artifact@v4
+        with:
+          name: v1-combined
+          path: combined/
+          if-no-files-found: error
+          overwrite: true
