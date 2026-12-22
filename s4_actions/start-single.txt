@@ -1,0 +1,1 @@
+Paired S4 single-process jobs, seeds 55-61 for n6-50 and 55 for n100. Run 1.

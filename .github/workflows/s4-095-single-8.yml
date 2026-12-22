@@ -1,0 +1,129 @@
+name: S4 095 single 8 of 10
+on:
+  push:
+    branches: ['codex/s4-095']
+    paths: ['s4_actions/start-single.txt']
+permissions:
+  contents: read
+concurrency:
+  group: s4-095-single-8
+  cancel-in-progress: false
+env:
+  PART: '8'
+  OMP_NUM_THREADS: '1'
+  OPENBLAS_NUM_THREADS: '1'
+  MKL_NUM_THREADS: '1'
+  NUMEXPR_NUM_THREADS: '1'
+jobs:
+  prepare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    outputs:
+      pairs: ${{ steps.plan.outputs.pairs }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: s4_actions
+      - id: plan
+        run: |
+          mkdir kit
+          cp s4_actions/{single.py,parameters.json} kit/
+          cp -r s4_actions/inputs kit/
+          g++ --version > kit/compiler.txt
+          g++ -O3 -std=c++17 s4_actions/src/v4_table8.cpp -o kit/solver
+          python3 kit/single.py plan "$PART"
+          tar --exclude=kit/inputs -czf kit.tar.gz kit
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kit
+          path: kit.tar.gz
+          overwrite: true
+          retention-days: 14
+  calibration:
+    needs: prepare
+    name: A ${{ matrix.pair }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      max-parallel: 4
+      fail-fast: false
+      matrix:
+        pair: ${{ fromJSON(needs.prepare.outputs.pairs) }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: kit
+      - env:
+          PAIR: ${{ matrix.pair }}
+        run: |
+          tar -xzf kit.tar.gz
+          python3 kit/single.py run "$PAIR" A > /dev/null
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pair-${{ matrix.pair }}-A
+          path: out/*.json
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 14
+  solve:
+    needs: [prepare, calibration]
+    name: ${{ matrix.letter }} ${{ matrix.pair }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      max-parallel: 4
+      fail-fast: false
+      matrix:
+        letter: [B, C, D, E]
+        pair: ${{ fromJSON(needs.prepare.outputs.pairs) }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: kit
+      - uses: actions/download-artifact@v4
+        with:
+          name: pair-${{ matrix.pair }}-A
+          path: baseline
+      - env:
+          LETTER: ${{ matrix.letter }}
+          PAIR: ${{ matrix.pair }}
+        run: |
+          tar -xzf kit.tar.gz
+          python3 kit/single.py run "$PAIR" "$LETTER" > /dev/null
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pair-${{ matrix.pair }}-${{ matrix.letter }}
+          path: out/*.json
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 14
+  collect:
+    needs: solve
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: kit
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: pair-*
+          path: raw
+          merge-multiple: true
+      - run: |
+          tar -xzf kit.tar.gz
+          python3 kit/single.py collect
+      - uses: actions/upload-artifact@v4
+        with:
+          name: S4-095-single-${{ env.PART }}
+          path: |
+            runs.csv
+            raw/*.json
+            kit/info.json
+            kit/compiler.txt
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 30
