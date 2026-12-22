@@ -1,0 +1,81 @@
+name: Table II 095 - 1T1D batch 5 of 5
+on:
+  push:
+    branches: ['codex/table-ii-095']
+    paths: ['table_ii/start.txt']
+permissions:
+  contents: read
+concurrency:
+  group: table-ii-095-5
+  cancel-in-progress: false
+env:
+  PART: '5'
+  OMP_NUM_THREADS: '1'
+  OPENBLAS_NUM_THREADS: '1'
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: /table_ii/
+      - id: plan
+        working-directory: table_ii
+        run: |
+          g++ -std=c++17 -O3 src/solver.cpp -o solver
+          python3 run.py plan
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kit
+          path: table_ii/
+  solve:
+    needs: build
+    runs-on: ubuntu-24.04
+    strategy:
+      max-parallel: 8
+      fail-fast: false
+      matrix:
+        trial: ${{ fromJSON(needs.build.outputs.matrix) }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: kit
+      - env:
+          TRIAL: ${{ matrix.trial }}
+        run: |
+          chmod +x solver
+          python3 run.py "$TRIAL"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: result-${{ matrix.trial }}
+          path: raw/*.json
+          if-no-files-found: error
+          overwrite: true
+  collect:
+    needs: [build, solve]
+    if: ${{ !cancelled() && needs.build.result == 'success' }}
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: kit
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: result-*
+          merge-multiple: true
+          path: raw
+      - run: python3 run.py collect
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: table-II-095-observed-5
+          overwrite: true
+          path: |
+            observed.csv
+            raw/
+            tasks.csv

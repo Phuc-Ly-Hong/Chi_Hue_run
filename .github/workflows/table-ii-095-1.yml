@@ -1,4 +1,4 @@
-name: Table II 095 - 20 customers 1T1D
+name: Table II 095 - 1T1D batch 1 of 5
 on:
   push:
     branches: ['codex/table-ii-095']
@@ -6,9 +6,10 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: table-ii-095
+  group: table-ii-095-1
   cancel-in-progress: false
 env:
+  PART: '1'
   OMP_NUM_THREADS: '1'
   OPENBLAS_NUM_THREADS: '1'
 jobs:
@@ -35,23 +36,23 @@ jobs:
     needs: build
     runs-on: ubuntu-24.04
     strategy:
-      max-parallel: 40
+      max-parallel: 8
       fail-fast: false
       matrix:
-        batch: ${{ fromJSON(needs.build.outputs.matrix) }}
+        trial: ${{ fromJSON(needs.build.outputs.matrix) }}
     steps:
       - uses: actions/download-artifact@v4
         with:
           name: kit
       - env:
-          BATCH: ${{ matrix.batch }}
+          TRIAL: ${{ matrix.trial }}
         run: |
           chmod +x solver
-          python3 run.py "$BATCH"
+          python3 run.py "$TRIAL"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: result-${{ matrix.batch }}
+          name: result-${{ matrix.trial }}
           path: raw/*.json
           if-no-files-found: error
           overwrite: true
@@ -72,7 +73,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: table-II-095-observed
+          name: table-II-095-observed-1
           overwrite: true
           path: |
             observed.csv

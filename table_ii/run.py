@@ -36,9 +36,13 @@ def solve(row):
 if __name__=='__main__':
  batches=sorted(set(r['batch'] for r in tasks))
  assert len(tasks)==len({r['key'] for r in tasks})==1080 and len(batches)==108
+ part=int(os.environ['PART'])
+ assert 1<=part<=5
+ tasks=tasks[part-1::5]
+ assert len(tasks)==216
  mode=sys.argv[1]
  if mode=='plan':
-  with open(os.environ['GITHUB_OUTPUT'],'a') as f:print('matrix='+json.dumps(batches,separators=(',',':')),file=f)
+  with open(os.environ['GITHUB_OUTPUT'],'a') as f:print('matrix='+json.dumps([r['key'] for r in tasks],separators=(',',':')),file=f)
  elif mode=='collect':
   results=[]
   for r in tasks:
@@ -49,11 +53,5 @@ if __name__=='__main__':
    w=csv.DictWriter(f,fieldnames=results[0]);w.writeheader();w.writerows(results)
   print('Validated',len(results),'solver runs')
  else:
-  batch=[r for r in tasks if r['batch']==mode]
-  assert len(batch)==10
-  failures=[]
-  for r in batch:
-   try:solve(r)
-   except Exception as e:
-    print(r['key'],repr(e),flush=True);failures.append(r['key'])
-  if failures:sys.exit(str(failures))
+  row,=[r for r in tasks if r['key']==mode]
+  solve(row)
