@@ -1,0 +1,194 @@
+{
+  "200.40.2": {
+    "n": 200,
+    "fleet": [
+      5,
+      5
+    ],
+    "files": {
+      "200.40.2.txt": "ec72d90f4dfc70c9f6b3df7d905b8d8bab7409abb1757f474c8fc49b1331642d",
+      "200.40.2.vmax_ij.txt": "782aba2721b98ff77f459c03c43a60a62b22f7429ebea454a43a8390fa728d19",
+      "200.40.2.theta_ijl.txt": "44544f9ff0834ecff6acf6f9c788a0a5df9448e9f49ff68d97ab352aa810575a"
+    }
+  },
+  "200.20.4": {
+    "n": 200,
+    "fleet": [
+      5,
+      5
+    ],
+    "files": {
+      "200.20.4.txt": "fcf7dff980e5dc151d587602070fc7a8d266c249faaecd2b4dfca0bca62c810d",
+      "200.20.4.vmax_ij.txt": "214bc9d481a133975c8bf055189d933a093f68b1a43574efd001a18f88a050ae",
+      "200.20.4.theta_ijl.txt": "34e2b616e33682f4253936266c439234766c5bb2e76af3bbf255cefde9d118f1"
+    }
+  },
+  "200.10.2": {
+    "n": 200,
+    "fleet": [
+      5,
+      5
+    ],
+    "files": {
+      "200.10.2.txt": "08022a1bcae195888b2a732d8626177250165c966be4600f3f75b607f0d7474d",
+      "200.10.2.vmax_ij.txt": "d621e4044f91c234f9103d9e4d14f9f31e0f2202286b19e17b7794ff9ea77fe7",
+      "200.10.2.theta_ijl.txt": "64e7bf32958a5a30203d20b2772be4fb961dd0c776b27dd7e3cf0f88748c5e9d"
+    }
+  },
+  "100.30.4": {
+    "n": 100,
+    "fleet": [
+      4,
+      4
+    ],
+    "files": {
+      "100.30.4.txt": "792e789291dcdb8d789c981878583782ffa5a31603784de88f4ae46abf48d86d",
+      "100.30.4.vmax_ij.txt": "3a744e3e2f15fe30050f197c2ea0f60cbc37ad8c0ba23fecdefc085ca2674fd6",
+      "100.30.4.theta_ijl.txt": "94d282f2ee8f878c27a5e10357a428e9142d4685201687e34ee3c82b0e872b3f"
+    }
+  },
+  "100.20.2": {
+    "n": 100,
+    "fleet": [
+      4,
+      4
+    ],
+    "files": {
+      "100.20.2.txt": "a33d0d01fe022884646b12add734bb5e0c270ccd2f6e5699e7bd99d767c74fd8",
+      "100.20.2.vmax_ij.txt": "41589b458a53bd3e7177101ae02405db7514a508b74d04f3c06bdffaac66249a",
+      "100.20.2.theta_ijl.txt": "fcb4bf1ce0633c506383b623e91f7a81b0e5477de01f70f792d89c30863d7d8a"
+    }
+  },
+  "50.40.4": {
+    "n": 50,
+    "fleet": [
+      3,
+      3
+    ],
+    "files": {
+      "50.40.4.txt": "30d1791066dc5711c11438632458bf80758f5cd0027954be11d1eb9e94fdaad2",
+      "50.40.4.vmax_ij.txt": "da7c42e9c08827013c5e7c849552b023e0d4ae47e97a8133cddd433687b2f2c1",
+      "50.40.4.theta_ijl.txt": "07baad49ae3c37a64338cf86103e1e701673a2460221df93478145d1aef0c5b2"
+    }
+  },
+  "50.30.2": {
+    "n": 50,
+    "fleet": [
+      3,
+      3
+    ],
+    "files": {
+      "50.30.2.txt": "045d78e9d1bb68d2eb1d2ed4a17a3d5b80f7893a76b21517a3ec4b9a20a8f048",
+      "50.30.2.vmax_ij.txt": "6755acbdae14646fcaedfe511130cb9b3408a4703f5e4472ad1a20d75136cab5",
+      "50.30.2.theta_ijl.txt": "e3a0e1e74d2cc8afe288ed1f70dbf87a9059086aab52cc0be25a05471fb689c8"
+    }
+  },
+  "50.10.4": {
+    "n": 50,
+    "fleet": [
+      3,
+      3
+    ],
+    "files": {
+      "50.10.4.txt": "0438695773b914c54d39c88a4e06aaa3f5288ec910d66fff26b68247cf116a7a",
+      "50.10.4.vmax_ij.txt": "837e31af18933223cc216902131c571edc89fdd1f6698929aba49e49fab4803a",
+      "50.10.4.theta_ijl.txt": "3df02e3eaa59f3f437f2c0d4ce0890f93bd082c33c4daf6d3758409bafbc9b8d"
+    }
+  },
+  "20.20.2": {
+    "n": 20,
+    "fleet": [
+      1,
+      1
+    ],
+    "files": {
+      "20.20.2.txt": "0cc2bc7caddb0cf3df33e0f4d0e4931924c662f87791f7fc40d6a9efab6aca34",
+      "20.20.2.vmax_ij.txt": "99c460b4852f9d5fd3bfb7ea50930f09e86a8943bd61cdbdf8535f2c656df690",
+      "20.20.2.theta_ijl.txt": "0192cefd328912aa8b75082ebfb13108d89a6871ee778595d864d55a2c08fac9"
+    }
+  },
+  "20.5.4": {
+    "n": 20,
+    "fleet": [
+      1,
+      1
+    ],
+    "files": {
+      "20.5.4.txt": "6088e1d95b62eff5cd441db0305eda8d730845c68e9ab98d6f4314cf51d5eeac",
+      "20.5.4.vmax_ij.txt": "8887ff348a30b4fa68ae23a4eded15c9d38761c9d6aca48eb492acb0f256d065",
+      "20.5.4.theta_ijl.txt": "3390e08d289e5e5bfbece049c4cf97cc67a960cf8bac328cce32637168c41a4e"
+    }
+  },
+  "12.20.2": {
+    "n": 12,
+    "fleet": [
+      1,
+      1
+    ],
+    "files": {
+      "12.20.2.txt": "0da90664142ae7deaa7d5d2fd00c2f86738048cdff66a2bb5157c58379042b95",
+      "12.20.2.vmax_ij.txt": "7df87a8b651d74ed054debfb124a115135a81da964ea39f23d10e42d92c5ec69",
+      "12.20.2.theta_ijl.txt": "c36ffe24df2c5bba322103ee4edf588abb8e3a8db1182cee221dd4c16e10ea96"
+    }
+  },
+  "12.5.4": {
+    "n": 12,
+    "fleet": [
+      1,
+      1
+    ],
+    "files": {
+      "12.5.4.txt": "9e59a77cdda90d8cfdfabfc6b1c814c7d66dca28ae461b08b456754bbcacf2e9",
+      "12.5.4.vmax_ij.txt": "5b3890d82548dee2cfbb76d57f5421f556edd41bec5285fa8172bc39b77a48da",
+      "12.5.4.theta_ijl.txt": "c1e73474ba76f4cc023de1f69e88a209e9d7b591485631142616fbf950369d84"
+    }
+  },
+  "10.20.2": {
+    "n": 10,
+    "fleet": [
+      1,
+      1
+    ],
+    "files": {
+      "10.20.2.txt": "879fdeba9a8bfdbdd9000782fc998aba90e0992a3e79bdd47b8b0454f3e7459d",
+      "10.20.2.vmax_ij.txt": "6b1f1f6d45e8675565abee6746afed5fb8041d11ab545c041946d32263a35345",
+      "10.20.2.theta_ijl.txt": "b46e7c0a3ad5d57a02eb4e25c96ea32b43b5367c98e11b69cabc009506fe05ba"
+    }
+  },
+  "10.5.4": {
+    "n": 10,
+    "fleet": [
+      1,
+      1
+    ],
+    "files": {
+      "10.5.4.txt": "e0c2203b8e12741bb475dc69d5e1261cc305f42a1401dcb813d15cb041f2a47d",
+      "10.5.4.vmax_ij.txt": "97c413007abe92082df25faa5198535307c78dc3a756c0158892ed974759eff8",
+      "10.5.4.theta_ijl.txt": "792d5995716d7416f2bf620cd3892f7a08124a8ec3e84d5ae24aa9adc3a2eb06"
+    }
+  },
+  "6.20.2": {
+    "n": 6,
+    "fleet": [
+      1,
+      1
+    ],
+    "files": {
+      "6.20.2.txt": "2527bb2358a64880922d40a19d6fdb5e0ba49f244e4fe26d92c7f87c24042f3a",
+      "6.20.2.vmax_ij.txt": "9b47f3d50f5536a711de8e3d29fdb17f3b3ab27fa8ee8f7be835a1e9373d71ca",
+      "6.20.2.theta_ijl.txt": "e0e47459fe2e3cd98f5e4bb75f59d713d892ab7439aa761a80612ebf5ba166cb"
+    }
+  },
+  "6.5.4": {
+    "n": 6,
+    "fleet": [
+      1,
+      1
+    ],
+    "files": {
+      "6.5.4.txt": "4a841e4d69e7cbda87b1a01c448cfe0f4d1875a51b048bf829ba99b1d3a5c9c6",
+      "6.5.4.vmax_ij.txt": "f363c09bf0f172ce8e4c2d388d18792dc92eb3715948fd516efdb8d39aa6a502",
+      "6.5.4.theta_ijl.txt": "4f85f5c404a669bec943a534b22881d2cb7e3a56cfa219aedf213fa255e61665"
+    }
+  }
+}

@@ -1,0 +1,147 @@
+name: S4 095 batch 5 of 6
+on:
+  workflow_dispatch:
+    inputs:
+      scope:
+        description: 'Customer counts'
+        type: choice
+        options: ['200', '100-200', '6-100', 'all']
+        default: '200'
+  push:
+    branches: ['codex/s4-095']
+    paths: ['s4_actions/start-200.txt']
+permissions:
+  contents: read
+concurrency:
+  group: s4-095-batch-5
+  cancel-in-progress: false
+env:
+  OMP_NUM_THREADS: '1'
+  OPENBLAS_NUM_THREADS: '1'
+  MKL_NUM_THREADS: '1'
+  VECLIB_MAXIMUM_THREADS: '1'
+  NUMEXPR_NUM_THREADS: '1'
+jobs:
+  prepare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    outputs:
+      pairs: ${{ steps.plan.outputs.pairs }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /s4_actions/src/
+            /s4_actions/src200/
+            /s4_actions/inputs/batch5.*
+            /s4_actions/worker.py
+            /s4_actions/parameters.json
+      - id: plan
+        env:
+          SCOPE: ${{ inputs.scope || '200' }}
+        run: |
+          mkdir kit
+          cp -r s4_actions/{worker.py,parameters.json,inputs} kit/
+          g++ --version > kit/compiler.txt
+          g++ -O3 -std=c++17 s4_actions/src/v4_table8.cpp -o kit/solver
+          g++ -O3 -std=c++17 s4_actions/src200/v4_table8.cpp -o kit/solver200
+          cd kit
+          python3 worker.py plan 5 "$SCOPE"
+          rm -r inputs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kit
+          path: kit/
+          overwrite: true
+          retention-days: 14
+  calibrate:
+    name: A ${{ matrix.pair }}
+    needs: prepare
+    runs-on: ubuntu-24.04
+    timeout-minutes: 135
+    strategy:
+      fail-fast: false
+      max-parallel: 6
+      matrix:
+        pair: ${{ fromJSON(needs.prepare.outputs.pairs) }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: kit
+          path: kit
+      - env:
+          PAIR: ${{ matrix.pair }}
+        run: exec python3 kit/worker.py run "$PAIR" A > /dev/null
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: result-${{ matrix.pair }}-A
+          path: out/*.json
+          overwrite: true
+          if-no-files-found: error
+          retention-days: 14
+  timed:
+    name: ${{ matrix.letter }} ${{ matrix.pair }}
+    needs: [prepare, calibrate]
+    if: ${{ !cancelled() && needs.prepare.result == 'success' && needs.calibrate.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 135
+    strategy:
+      fail-fast: false
+      max-parallel: 6
+      matrix:
+        pair: ${{ fromJSON(needs.prepare.outputs.pairs) }}
+        letter: [B, C, D, E]
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: kit
+          path: kit
+      - uses: actions/download-artifact@v4
+        with:
+          name: result-${{ matrix.pair }}-A
+          path: baseline
+      - env:
+          PAIR: ${{ matrix.pair }}
+          LETTER: ${{ matrix.letter }}
+        run: exec python3 kit/worker.py run "$PAIR" "$LETTER" > /dev/null
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: result-${{ matrix.pair }}-${{ matrix.letter }}
+          path: out/*.json
+          overwrite: true
+          if-no-files-found: error
+          retention-days: 14
+  collect:
+    needs: [prepare, calibrate, timed]
+    if: ${{ !cancelled() && needs.prepare.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: kit
+          path: kit
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: result-*
+          path: raw
+          merge-multiple: true
+      - run: python3 kit/worker.py collect
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: S4-095-batch-5
+          overwrite: true
+          retention-days: 30
+          path: |
+            raw/
+            runs.csv
+            instances.csv
+            checks.json
+            kit/info.json
+            kit/compiler.txt
+            kit/cases.json
