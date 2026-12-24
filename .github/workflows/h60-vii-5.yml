@@ -1,0 +1,110 @@
+name: Hanoi 60s - h60-vii-5
+on:
+  push:
+    branches: [codex/hanoi60-vii]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: h60-vii-5
+  cancel-in-progress: false
+env:
+  OMP_NUM_THREADS: '1'
+  OPENBLAS_NUM_THREADS: '1'
+  MKL_NUM_THREADS: '1'
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python3 -m pip install -r scripts/requirements-hanoi-p2-pilot.txt
+      - run: g++ -std=c++20 -O3 hanoi60/events.cpp -o solver
+      - run: python3 -B hanoi60/pack.py set_27 set_30 set_32 set_33
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kit-set_27
+          path: |
+            solver
+            set_27.zip
+            set_27.sha256
+            hanoi60/run.py
+            hanoi60/cases.json
+          compression-level: 0
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 3
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kit-set_30
+          path: |
+            solver
+            set_30.zip
+            set_30.sha256
+            hanoi60/run.py
+            hanoi60/cases.json
+          compression-level: 0
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 3
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kit-set_32
+          path: |
+            solver
+            set_32.zip
+            set_32.sha256
+            hanoi60/run.py
+            hanoi60/cases.json
+          compression-level: 0
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 3
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kit-set_33
+          path: |
+            solver
+            set_33.zip
+            set_33.sha256
+            hanoi60/run.py
+            hanoi60/cases.json
+          compression-level: 0
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 3
+  search:
+    needs: build
+    name: ${{ matrix.instance }} / ${{ matrix.group }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      max-parallel: 8
+      matrix:
+        instance: ["set_27", "set_30", "set_32", "set_33"]
+        group: ["P0-1-shared-b00", "P0-1-shared-b05", "P0-2-shared-b00", "P0-2-shared-b05", "P0-3-shared-b00", "P0-3-shared-b05", "P0-4-shared-b00", "P0-4-shared-b05", "P1-1-shared-b00", "P1-1-shared-b05", "P1-2-shared-b00", "P1-2-shared-b05", "P1-3-shared-b00", "P1-3-shared-b05", "P1-4-shared-b00", "P1-4-shared-b05", "P2-1-monday-b00", "P2-1-monday-b05", "P2-1-saturday-b00", "P2-1-saturday-b05", "P2-1-sunday-b00", "P2-1-sunday-b05", "P2-2-monday-b00", "P2-2-monday-b05", "P2-2-saturday-b00", "P2-2-saturday-b05", "P2-2-sunday-b00", "P2-2-sunday-b05", "P2-3-monday-b00", "P2-3-monday-b05", "P2-3-saturday-b00", "P2-3-saturday-b05", "P2-3-sunday-b00", "P2-3-sunday-b05", "P2-4-monday-b00", "P2-4-monday-b05", "P2-4-saturday-b00", "P2-4-saturday-b05", "P2-4-sunday-b00", "P2-4-sunday-b05", "PI-1-monday-b00", "PI-1-saturday-b00", "PI-1-sunday-b00", "PI-2-monday-b00", "PI-2-saturday-b00", "PI-2-sunday-b00", "PI-3-monday-b00", "PI-3-saturday-b00", "PI-3-sunday-b00", "PI-4-monday-b00", "PI-4-saturday-b00", "PI-4-sunday-b00"]
+    env:
+      INSTANCE: ${{ matrix.instance }}
+      KEY: ${{ matrix.instance }}-${{ matrix.group }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: kit-${{ matrix.instance }}
+      - name: Ten sequential searches with held-out replays
+        run: |
+          sha256sum -c "$INSTANCE.sha256"
+          chmod +x solver
+          python3 -u -B hanoi60/run.py "$KEY" ./solver "$INSTANCE.zip" out
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: h60-${{ matrix.instance }}-${{ matrix.group }}-a${{ github.run_attempt }}
+          path: out/
+          if-no-files-found: error
+          retention-days: 30
