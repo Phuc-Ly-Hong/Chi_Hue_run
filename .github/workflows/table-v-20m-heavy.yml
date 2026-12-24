@@ -1,0 +1,80 @@
+name: Table V - heavy - 32 x 5 - 20 min
+on:
+  push:
+    branches: [codex/table-v-20m]
+    paths: [table_v20/launch.txt]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: table-v-20m-heavy
+  cancel-in-progress: false
+env:
+  OMP_NUM_THREADS: '1'
+  OPENBLAS_NUM_THREADS: '1'
+  MKL_NUM_THREADS: '1'
+jobs:
+  improve:
+    name: heavy / ${{ matrix.instance }} / seed slot ${{ matrix.slot }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 28
+    strategy:
+      fail-fast: false
+      max-parallel: 20
+      matrix:
+        slot: [1, 2, 3, 4, 5]
+        instance: ["500.40.4", "500.40.3", "500.40.2", "500.40.1", "500.30.4", "500.30.3", "500.30.2", "500.30.1", "500.20.4", "500.20.3", "500.20.2", "500.20.1", "500.10.4", "500.10.3", "500.10.2", "500.10.1", "200.40.4", "200.40.3", "200.40.2", "200.40.1", "200.30.4", "200.30.3", "200.30.2", "200.30.1", "200.20.4", "200.20.3", "200.20.2", "200.20.1", "200.10.4", "200.10.3", "200.10.2", "200.10.1"]
+    env:
+      CASE: heavy-${{ matrix.instance }}
+      SLOT: ${{ matrix.slot }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /table_v20/*
+            !/table_v20/inputs/
+            /table_v20/inputs/heavy-${{ matrix.instance }}.zip
+      - name: Compile Full AMSTS V4
+        run: g++ -O3 -std=c++17 table_v20/tabubu_TimeDependent_v4.cpp -o "$RUNNER_TEMP/v20"
+      - name: Search for 1200 seconds
+        run: python3 -B table_v20/run.py "$CASE" "$SLOT" "$RUNNER_TEMP/v20" out
+      - name: Store incumbent and log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: raw-heavy-${{ matrix.instance }}-${{ matrix.slot }}
+          path: out/
+          overwrite: true
+          retention-days: 14
+          if-no-files-found: error
+  summarize:
+    name: Collect heavy results
+    needs: improve
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /table_v20/run.py
+            /table_v20/parameters.json
+            /table_v20/cases.json
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: raw-heavy-*
+          path: raw
+          merge-multiple: true
+      - run: python3 -B table_v20/run.py collect heavy raw summary
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Table-V-heavy-best
+          path: summary/
+          retention-days: 30
+          overwrite: true
+          if-no-files-found: error
