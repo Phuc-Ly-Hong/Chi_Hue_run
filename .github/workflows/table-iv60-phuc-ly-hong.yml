@@ -1,0 +1,78 @@
+name: Table IV - Single to Multi - 60m - Phuc-Ly-Hong
+on:
+  push:
+    branches: ['experiment/iv60-20261225']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  search:
+    if: github.repository == 'Phuc-Ly-Hong/Chi_Hue_run'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    name: IV60 ${{ matrix.key }} slot ${{ matrix.slot }}
+    strategy:
+      max-parallel: 40
+      fail-fast: false
+      matrix:
+        include:
+          - {key: "200.10.1-q5", slot: 9}
+          - {key: "200.10.1-q5", slot: 10}
+          - {key: "200.10.1-q5", slot: 11}
+          - {key: "200.10.1-q5", slot: 12}
+          - {key: "200.10.1-q5", slot: 13}
+          - {key: "200.10.1-q5", slot: 14}
+          - {key: "200.10.1-q5", slot: 15}
+          - {key: "200.10.1-q5", slot: 16}
+          - {key: "200.10.1-q10", slot: 17}
+          - {key: "200.10.1-q10", slot: 18}
+          - {key: "200.10.1-q10", slot: 19}
+          - {key: "200.10.1-q10", slot: 20}
+          - {key: "200.10.1-q10", slot: 21}
+          - {key: "200.10.1-q10", slot: 22}
+          - {key: "200.10.1-q10", slot: 23}
+          - {key: "200.10.1-q10", slot: 24}
+          - {key: "200.10.1-q10", slot: 25}
+          - {key: "200.10.1-q10", slot: 26}
+          - {key: "200.10.1-q10", slot: 27}
+          - {key: "200.10.1-q10", slot: 28}
+          - {key: "200.10.1-q10", slot: 29}
+          - {key: "200.10.1-q10", slot: 30}
+          - {key: "200.10.1-q10", slot: 31}
+          - {key: "200.10.1-q10", slot: 32}
+          - {key: "200.10.3-q10", slot: 17}
+          - {key: "200.10.3-q10", slot: 18}
+          - {key: "200.10.3-q10", slot: 19}
+          - {key: "200.10.3-q10", slot: 20}
+          - {key: "200.10.3-q10", slot: 21}
+          - {key: "200.10.3-q10", slot: 22}
+          - {key: "200.10.3-q10", slot: 23}
+          - {key: "200.10.3-q10", slot: 24}
+          - {key: "200.10.3-q10", slot: 25}
+          - {key: "200.10.3-q10", slot: 26}
+          - {key: "200.10.3-q10", slot: 27}
+          - {key: "200.10.3-q10", slot: 28}
+          - {key: "200.10.3-q10", slot: 29}
+          - {key: "200.10.3-q10", slot: 30}
+          - {key: "200.10.3-q10", slot: 31}
+          - {key: "200.10.3-q10", slot: 32}
+    env:
+      TASK_KEY: ${{ matrix.key }}
+      SLOT: ${{ matrix.slot }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: iv60
+      - name: Compile Full AMSTS V4
+        run: g++ -std=c++17 -O3 iv60/solver.cpp -o "$RUNNER_TEMP/solver"
+      - name: Search from Best Single until target or 3600 seconds
+        timeout-minutes: 65
+        run: python3 -B iv60/run.py "$TASK_KEY" "$SLOT" "$RUNNER_TEMP/solver" out
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: IV60-${{ matrix.key }}-s${{ matrix.slot }}-a${{ github.run_attempt }}
+          path: out/
+          retention-days: 30
+          if-no-files-found: error
