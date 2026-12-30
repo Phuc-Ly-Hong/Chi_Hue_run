@@ -1,0 +1,1 @@
+data_0.95 cold 0.001% relative MIP gap (1e-5), 18000 seconds
